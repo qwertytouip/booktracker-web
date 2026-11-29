@@ -209,14 +209,7 @@ p {
     font-size: 0.9rem;
     color: #a12a1a;
 }
-.status-select {
-    margin-top: 10px;
-    padding: 4px 8px;
-    font: inherit;
-    border: 1px solid #b08968;
-    border-radius: 6px;
-    background-color: #fffaf5;
-}
+
 article.unread {
     border-color: #A95C27;
     box-shadow: inset 0 4px 0 #A95C27;
@@ -258,4 +251,33 @@ article.unread {
 #search-form button:disabled {
     opacity: 0.6;
     cursor: wait;
+}
+
+.status-badge {
+    align-self: center;
+    padding: 6px 16px;
+    border: none;
+    border-radius: 20px;
+    color: #fff;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.status-badge:hover {
+    opacity: 0.85;
+}
+
+.status-badge:focus-visible {
+    outline: 2px solid #3b2a20;
+    outline-offset: 2px;
+}
+
+.status-badge.reading {
+    background-color: #a8643a;
+}
+
+.status-badge.finished {
+    background-color: #4a6b35;
 }
