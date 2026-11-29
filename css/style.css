@@ -162,9 +162,9 @@ p {
 .badge {
     display: inline-block;
     padding: 4px 10px;
-    border-radius: 12px; 
+    border-radius: 12px;
     font-size: 0.85rem;
-    font-family: Arial, sans-serif; 
+    font-family: Arial, sans-serif;
     color: #ffffff;
 }
 .badge-read {
@@ -280,4 +280,59 @@ article.unread {
 
 .status-badge.finished {
     background-color: #4a6b35;
+}
+.status-badge.planned {
+    background-color: #76665A;
+}
+
+.card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.delete-button {
+    padding: 6px 12px;
+    border: 1px solid #a12a1a;
+    border-radius: 20px;
+    background-color: transparent;
+    color: #a12a1a;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.delete-button:hover {
+    background-color: #a12a1a;
+    color: #fff;
+}
+
+.delete-button:focus-visible {
+    outline: 2px solid #3b2a20;
+    outline-offset: 2px;
+}
+
+.rating {
+    color: #A95C27;
+}
+
+.books-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.books-toolbar select {
+    font: inherit;
+    padding: 6px 10px;
+    border: 1px solid #b08968;
+    border-radius: 6px;
+    background-color: #fffaf5;
+    color: #2C1A12;
+}
+
+.empty-message {
+    font-style: italic;
 }

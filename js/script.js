@@ -2,86 +2,292 @@
 console.log('script.js підключено');
 const API_URL = 'https://openlibrary.org/search.json';
 
-// Компонент однієї книги: отримує дані через props і повідомляє батьківському компоненту про клік по статусу
+const STORAGE_KEY = 'books';
+const MIGRATION_FLAG = 'booksMigrated';
+const DB_NAME = 'BookTrackerDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'books';
+
+const STATUS_LABELS = {
+    reading: 'Читаю',
+    finished: 'Прочитано',
+    planned: 'В планах'
+};
+
+const NEXT_STATUS = {
+    planned: 'reading',
+    reading: 'finished',
+    finished: 'planned'
+};
+
+const DEFAULT_BOOKS = [
+    { id: 1, title: "C# in Depth", author: "Джон Скіт", pages: 528, status: "finished", rating: 5 },
+    { id: 2, title: "Python Crash Course", author: "Ерік Матез", pages: 544, status: "reading", rating: 0 },
+    { id: 3, title: "Dune", author: "Френк Герберт", pages: 896, status: "reading", rating: 0 },
+    { id: 4, title: "The Martian", author: "Енді Вір", pages: 369, status: "finished", rating: 4 },
+    { id: 5, title: "1984", author: "Джордж Орвелл", pages: 328, status: "planned", rating: 0 },
+    { id: 6, title: "A Game of Thrones", author: "Джордж Р. Р. Мартін", pages: 835, status: "finished", rating: 5 },
+    { id: 7, title: "American Gods", author: "Ніл Ґейман", pages: 632, status: "planned", rating: 0 },
+    { id: 8, title: "The Shining", author: "Стівен Кінг", pages: 659, status: "reading", rating: 0 },
+    { id: 9, title: "Atomic Habits", author: "Джеймс Клір", pages: 320, status: "finished", rating: 4 },
+    { id: 10, title: "Educated", author: "Тара Вестовер", pages: 352, status: "finished", rating: 3 }
+];
+
+// Записує масив книг у localStorage у вигляді JSON-рядка
+function saveToLocalStorage(items) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
+
+// Читає книги з localStorage; якщо запису ще немає - повертає стартовий набір, якщо JSON пошкоджений - порожній масив
+function loadFromLocalStorage() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : DEFAULT_BOOKS.map(book => ({ ...book }));
+    } catch (error) {
+        console.error('Пошкоджені дані в localStorage:', error);
+        return [];
+    }
+}
+
+let dbPromise = null;
+
+// Відкриває базу BookTrackerDB; сховище books з ключем id створюється лише під час onupgradeneeded
+function openDB() {
+    if (!dbPromise) {
+        dbPromise = new Promise((resolve, reject) => {
+            const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+            request.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                    db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                }
+            };
+
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+    return dbPromise;
+}
+
+// Виконує одну операцію над сховищем books у транзакції й повертає її результат після завершення транзакції
+async function runTransaction(mode, operation) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, mode);
+        const request = operation(tx.objectStore(STORE_NAME));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
+// Додає нову книгу (put створює запис, якщо такого id ще немає)
+function addItem(item) {
+    return runTransaction('readwrite', store => store.put(item));
+}
+
+// Оновлює наявну книгу: put з тим самим id перезаписує запис без створення дубліката
+function updateItem(item) {
+    return runTransaction('readwrite', store => store.put(item));
+}
+
+// Повертає всі книги зі сховища
+function getAllItems() {
+    return runTransaction('readonly', store => store.getAll());
+}
+
+// Видаляє книгу за id
+function deleteItem(id) {
+    return runTransaction('readwrite', store => store.delete(id));
+}
+
+// Одноразово переносить книги з localStorage в порожнє сховище IndexedDB і ставить прапорець міграції
+async function migrateFromLocalStorage() {
+    if (localStorage.getItem(MIGRATION_FLAG) === 'true') {
+        return;
+    }
+
+    const storedBooks = await getAllItems();
+    if (storedBooks.length === 0) {
+        const savedBooks = loadFromLocalStorage();
+        for (const book of savedBooks) {
+            await addItem(book);
+        }
+        console.log(`Міграція: перенесено книг з localStorage в IndexedDB - ${savedBooks.length}`);
+    }
+
+    localStorage.setItem(MIGRATION_FLAG, 'true');
+}
+
+// Основне сховище застосунку - IndexedDB
+const idbStorage = {
+    getAll: getAllItems,
+    add: addItem,
+    update: updateItem,
+    remove: deleteItem
+};
+
+// Резервне сховище на localStorage: використовується, якщо IndexedDB недоступна
+const localStore = {
+    async getAll() {
+        return loadFromLocalStorage();
+    },
+    async add(item) {
+        saveToLocalStorage([...loadFromLocalStorage(), item]);
+    },
+    async update(item) {
+        saveToLocalStorage(loadFromLocalStorage().map(book => (book.id === item.id ? item : book)));
+    },
+    async remove(id) {
+        saveToLocalStorage(loadFromLocalStorage().filter(book => book.id !== id));
+    }
+};
+
+let storage = idbStorage;
+
+// Компонент однієї книги: отримує дані через props і повідомляє батьківському компоненту про зміну статусу чи видалення
 const BookRow = {
     props: {
         id: Number,
         title: String,
         author: String,
         pages: Number,
-        status: String
+        status: String,
+        rating: Number
     },
-    emits: ['toggle-status'],
+    emits: ['toggle-status', 'delete-book'],
     computed: {
         statusLabel() {
-            return this.status === 'finished' ? 'Прочитано' : 'Читаю';
+            return STATUS_LABELS[this.status];
+        },
+        ratingStars() {
+            return this.rating > 0 ? '★'.repeat(this.rating) + '☆'.repeat(5 - this.rating) : 'без оцінки';
         }
     },
     template: `
-        <article :class="{ unread: status === 'reading' }" :data-pages="pages">
+        <article :class="{ unread: status !== 'finished' }" :data-pages="pages">
             <h3>{{ title }}</h3>
             <p>автор: {{ author }}</p>
             <p>сторінок: {{ pages }}</p>
-            <button type="button" class="status-badge" :class="status" title="Змінити статус"
-                    @click="$emit('toggle-status', id)">
-                {{ statusLabel }}
-            </button>
+            <p class="rating" :aria-label="'Оцінка: ' + rating + ' з 5'">{{ ratingStars }}</p>
+            <div class="card-actions">
+                <button type="button" class="status-badge" :class="status" title="Змінити статус"
+                        @click="$emit('toggle-status', id)">
+                    {{ statusLabel }}
+                </button>
+                <button type="button" class="delete-button" @click="$emit('delete-book', id)">
+                    Видалити
+                </button>
+            </div>
         </article>`
 };
 
-// Vue-застосунок списку «Мої книги»: реактивний масив книг і статистика через computed
+// Vue-застосунок списку «Мої книги»: дані читаються з IndexedDB, фільтр і статистика рахуються через computed
 const booksApp = Vue.createApp({
     components: { BookRow },
     data() {
         return {
-            books: [
-                { id: 1, title: "C# in Depth", author: "Джон Скіт", pages: 528, status: "finished" },
-                { id: 2, title: "Python Crash Course", author: "Ерік Матез", pages: 544, status: "reading" },
-                { id: 3, title: "Dune", author: "Френк Герберт", pages: 896, status: "reading" },
-                { id: 4, title: "The Martian", author: "Енді Вір", pages: 369, status: "finished" },
-                { id: 5, title: "1984", author: "Джордж Орвелл", pages: 328, status: "reading" },
-                { id: 6, title: "A Game of Thrones", author: "Джордж Р. Р. Мартін", pages: 835, status: "finished" },
-                { id: 7, title: "American Gods", author: "Ніл Ґейман", pages: 632, status: "reading" },
-                { id: 8, title: "The Shining", author: "Стівен Кінг", pages: 659, status: "reading" },
-                { id: 9, title: "Atomic Habits", author: "Джеймс Клір", pages: 320, status: "finished" },
-                { id: 10, title: "Educated", author: "Тара Вестовер", pages: 352, status: "finished" }
-            ]
+            books: [],
+            statusFilter: 'all',
+            isLoading: true,
+            storageError: ''
         };
     },
     computed: {
+        visibleBooks() {
+            if (this.statusFilter === 'all') {
+                return this.books;
+            }
+            return this.books.filter(book => book.status === this.statusFilter);
+        },
         readCount() {
             return this.books.filter(book => book.status === 'finished').length;
         },
         readingCount() {
-            return this.books.length - this.readCount;
+            return this.books.filter(book => book.status === 'reading').length;
+        },
+        plannedCount() {
+            return this.books.filter(book => book.status === 'planned').length;
         }
     },
+    async mounted() {
+        try {
+            await openDB();
+            await migrateFromLocalStorage();
+        } catch (error) {
+            console.error('IndexedDB недоступна:', error);
+            this.storageError = 'Не вдалося відкрити базу даних IndexedDB (наприклад, у режимі приватного перегляду). Зміни зберігатимуться лише в localStorage цього браузера.';
+            storage = localStore;
+        }
+
+        await this.refresh();
+        this.isLoading = false;
+
+        calculateReadPages(this.books);
+        classifyBooks(this.books);
+        logReadingPace(this.books);
+    },
     methods: {
-        toggleStatus(id) {
-            const book = this.books.find(item => item.id === id);
-            book.status = book.status === 'finished' ? 'reading' : 'finished';
+        async refresh() {
+            this.books = await storage.getAll();
+        },
+        async persist(operation) {
+            try {
+                await operation();
+                await this.refresh();
+            } catch (error) {
+                console.error('Помилка роботи зі сховищем:', error);
+                this.storageError = 'Не вдалося зберегти зміни. Спробуйте ще раз.';
+            }
         },
         addBook(newBook) {
-            this.books.push({ id: Date.now(), ...newBook });
+            return this.persist(() => storage.add({ id: Date.now(), ...newBook }));
+        },
+        toggleStatus(id) {
+            const book = this.books.find(item => item.id === id);
+            const updatedBook = { ...book, status: NEXT_STATUS[book.status] };
+            return this.persist(() => storage.update(updatedBook));
+        },
+        removeBook(id) {
+            return this.persist(() => storage.remove(id));
         }
     },
     template: `
-        <BookRow
-            v-for="book in books"
-            :key="book.id"
-            :id="book.id"
-            :title="book.title"
-            :author="book.author"
-            :pages="book.pages"
-            :status="book.status"
-            @toggle-status="toggleStatus"
-        />
+        <div class="books-toolbar">
+            <label for="status-filter">Показати:</label>
+            <select id="status-filter" v-model="statusFilter">
+                <option value="all">Усі книги</option>
+                <option value="reading">Читаю</option>
+                <option value="finished">Прочитано</option>
+                <option value="planned">В планах</option>
+            </select>
+        </div>
+        <p class="error-message" v-if="storageError" role="alert">{{ storageError }}</p>
+        <p class="loading" v-if="isLoading">Завантаження книг…</p>
+        <div class="cards" id="books-list">
+            <BookRow
+                v-for="book in visibleBooks"
+                :key="book.id"
+                :id="book.id"
+                :title="book.title"
+                :author="book.author"
+                :pages="book.pages"
+                :status="book.status"
+                :rating="book.rating"
+                @toggle-status="toggleStatus"
+                @delete-book="removeBook"
+            />
+        </div>
+        <p class="empty-message" v-if="!isLoading && visibleBooks.length === 0">Книг із таким статусом немає</p>
         <Teleport to="#reading-stats">
             <p>Всього книг: {{ books.length }}</p>
             <p>Прочитано: {{ readCount }}</p>
             <p>Читаю: {{ readingCount }}</p>
+            <p>В планах: {{ plannedCount }}</p>
         </Teleport>`
-}).mount('#books-list');
+}).mount('#books-app');
 
 // Список «Мої книги» тепер рендерить Vue-компонент BookRow, функція лишилась лише для результатів пошуку Open Library
 function renderBooks(booksArray, container) {
@@ -127,29 +333,34 @@ function calculateReadPages(booksArray) {
     console.log(`Всього прочитано сторінок: ${totalReadPages}`);
 }
 
-calculateReadPages(booksApp.books);
-
 // Перебирає масив книг та виводить статус прочитання для кожної, позначаючи непрочитані
 function classifyBooks(booksArray) {
     console.log("--- Статус прочитання книг ---");
 
     for (const book of booksArray) {
-        const statusLabel = book.status === 'reading' ? 'Ще не прочитано' : 'Прочитано';
+        const statusLabel = book.status === 'finished' ? 'Прочитано' : 'Ще не прочитано';
 
         console.log(`Книга "${book.title}" — ${statusLabel}`);
     }
 }
 
-classifyBooks(booksApp.books);
-
 // Розраховує необхідну кількість сторінок для читання на день, округлюючи до цілого
-const pagesPerDay = (pages, days) => Math.round(pages / days);
+function pagesPerDay(pages, days) {
+    return Math.round(pages / days);
+}
 
-const targetDays = 14;
-const result = pagesPerDay(booksApp.books[0].pages, targetDays);
+// Виводить темп читання для першої книги списку
+function logReadingPace(booksArray) {
+    if (booksArray.length === 0) {
+        return;
+    }
 
-console.log(`--- Розрахунок темпу читання ---`);
-console.log(`Щоб прочитати "${booksApp.books[0].title}" за ${targetDays} днів, треба читати ${result} сторінок на день.`);
+    const targetDays = 14;
+    const result = pagesPerDay(booksArray[0].pages, targetDays);
+
+    console.log(`--- Розрахунок темпу читання ---`);
+    console.log(`Щоб прочитати "${booksArray[0].title}" за ${targetDays} днів, треба читати ${result} сторінок на день.`);
+}
 
 const form = document.querySelector('#book-form');
 
@@ -157,18 +368,20 @@ const titleInput = document.querySelector('#book-title');
 const authorInput = document.querySelector('#book-author');
 const pagesInput = document.querySelector('#book-pages');
 const statusInput = document.querySelector('#book-status');
+const ratingInput = document.querySelector('#book-rating');
 const authorError = document.querySelector('#author-error');
 
-// Обробник надсилання форми: передає нову книгу в реактивний стан Vue, список і статистика оновлюються самі
-form.addEventListener('submit', (event) => {
+// Обробник надсилання форми: передає нову книгу у Vue-застосунок, який зберігає її в IndexedDB
+form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const title = titleInput.value.trim();
     const author = authorInput.value.trim();
     const pages = Number(pagesInput.value);
     const status = statusInput.value;
+    const rating = Number(ratingInput.value);
 
-    const newBook = { title, author, pages, status };
-    booksApp.addBook(newBook);
+    const newBook = { title, author, pages, status, rating };
+    await booksApp.addBook(newBook);
     console.log('Додано книгу:', newBook);
     form.reset();
     authorError.textContent = '';
@@ -252,4 +465,3 @@ reloadButton.addEventListener('click', () => {
 });
 
 loadData(lastQuery);
-
