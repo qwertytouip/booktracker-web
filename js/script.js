@@ -20,18 +20,50 @@ const NEXT_STATUS = {
     finished: 'planned'
 };
 
+const PROGRESS_STEP = 25;
+
 const DEFAULT_BOOKS = [
-    { id: 1, title: "C# in Depth", author: "Джон Скіт", pages: 528, status: "finished", rating: 5 },
-    { id: 2, title: "Python Crash Course", author: "Ерік Матез", pages: 544, status: "reading", rating: 0 },
-    { id: 3, title: "Dune", author: "Френк Герберт", pages: 896, status: "reading", rating: 0 },
-    { id: 4, title: "The Martian", author: "Енді Вір", pages: 369, status: "finished", rating: 4 },
-    { id: 5, title: "1984", author: "Джордж Орвелл", pages: 328, status: "planned", rating: 0 },
-    { id: 6, title: "A Game of Thrones", author: "Джордж Р. Р. Мартін", pages: 835, status: "finished", rating: 5 },
-    { id: 7, title: "American Gods", author: "Ніл Ґейман", pages: 632, status: "planned", rating: 0 },
-    { id: 8, title: "The Shining", author: "Стівен Кінг", pages: 659, status: "reading", rating: 0 },
-    { id: 9, title: "Atomic Habits", author: "Джеймс Клір", pages: 320, status: "finished", rating: 4 },
-    { id: 10, title: "Educated", author: "Тара Вестовер", pages: 352, status: "finished", rating: 3 }
+    { id: 1, title: "C# in Depth", author: "Джон Скіт", pages: 528, currentPage: 528, status: "finished", rating: 5 },
+    { id: 2, title: "Python Crash Course", author: "Ерік Матез", pages: 544, currentPage: 210, status: "reading", rating: 0 },
+    { id: 3, title: "Dune", author: "Френк Герберт", pages: 896, currentPage: 350, status: "reading", rating: 0 },
+    { id: 4, title: "The Martian", author: "Енді Вір", pages: 369, currentPage: 369, status: "finished", rating: 4 },
+    { id: 5, title: "1984", author: "Джордж Орвелл", pages: 328, currentPage: 0, status: "planned", rating: 0 },
+    { id: 6, title: "A Game of Thrones", author: "Джордж Р. Р. Мартін", pages: 835, currentPage: 835, status: "finished", rating: 5 },
+    { id: 7, title: "American Gods", author: "Ніл Ґейман", pages: 632, currentPage: 0, status: "planned", rating: 0 },
+    { id: 8, title: "The Shining", author: "Стівен Кінг", pages: 659, currentPage: 120, status: "reading", rating: 0 },
+    { id: 9, title: "Atomic Habits", author: "Джеймс Клір", pages: 320, currentPage: 320, status: "finished", rating: 4 },
+    { id: 10, title: "Educated", author: "Тара Вестовер", pages: 352, currentPage: 352, status: "finished", rating: 3 }
 ];
+
+// Доповнює записи з попередніх практикумів полем currentPage: прочитані - усі сторінки, інші - 0
+function normalizeBook(book) {
+    if (typeof book.currentPage === 'number') {
+        return book;
+    }
+    return { ...book, currentPage: book.status === 'finished' ? book.pages : 0 };
+}
+
+// Повертає копію книги з новим статусом і узгодженим прогресом: прочитана - усі сторінки, у планах - 0
+function applyStatus(book, status) {
+    let currentPage = book.currentPage;
+    if (status === 'finished') {
+        currentPage = book.pages;
+    } else if (status === 'planned') {
+        currentPage = 0;
+    }
+    return { ...book, status, currentPage };
+}
+
+// Визначає статус за прогресом: остання сторінка - прочитано, хоча б одна сторінка - читаю
+function getStatusByProgress(book, currentPage) {
+    if (currentPage === book.pages) {
+        return 'finished';
+    }
+    if (currentPage > 0 || book.status === 'finished') {
+        return 'reading';
+    }
+    return book.status;
+}
 
 // Записує масив книг у localStorage у вигляді JSON-рядка
 function saveToLocalStorage(items) {
@@ -147,30 +179,52 @@ const localStore = {
 
 let storage = idbStorage;
 
-// Компонент однієї книги: отримує дані через props і повідомляє батьківському компоненту про зміну статусу чи видалення
+// Компонент однієї книги: отримує дані через props, показує прогрес читання і передає батьківському компоненту дії користувача
 const BookRow = {
     props: {
         id: Number,
         title: String,
         author: String,
         pages: Number,
+        currentPage: Number,
         status: String,
         rating: Number
     },
-    emits: ['toggle-status', 'delete-book'],
+    emits: ['toggle-status', 'delete-book', 'update-progress'],
     computed: {
         statusLabel() {
             return STATUS_LABELS[this.status];
         },
         ratingStars() {
             return this.rating > 0 ? '★'.repeat(this.rating) + '☆'.repeat(5 - this.rating) : 'без оцінки';
+        },
+        progressPercent() {
+            return this.pages > 0 ? Math.round((this.currentPage / this.pages) * 100) : 0;
+        },
+        progressStep() {
+            return PROGRESS_STEP;
         }
     },
     template: `
         <article :class="{ unread: status !== 'finished' }" :data-pages="pages">
             <h3>{{ title }}</h3>
             <p>автор: {{ author }}</p>
-            <p>сторінок: {{ pages }}</p>
+            <div class="reading-progress">
+                <p class="progress-label">сторінка {{ currentPage }} із {{ pages }} ({{ progressPercent }}%)</p>
+                <div class="progress-bar" role="progressbar" aria-valuemin="0" :aria-valuemax="pages"
+                     :aria-valuenow="currentPage" :aria-label="'Прогрес читання: ' + title">
+                    <div class="progress-bar__fill" :class="{ 'progress-bar__fill--active': status === 'reading' }"
+                         :style="{ width: progressPercent + '%' }"></div>
+                </div>
+                <div class="progress-controls">
+                    <button type="button" class="progress-button" :disabled="currentPage === 0"
+                            :aria-label="'Мінус ' + progressStep + ' сторінок'"
+                            @click="$emit('update-progress', id, -progressStep)">−{{ progressStep }}</button>
+                    <button type="button" class="progress-button" :disabled="currentPage === pages"
+                            :aria-label="'Плюс ' + progressStep + ' сторінок'"
+                            @click="$emit('update-progress', id, progressStep)">+{{ progressStep }}</button>
+                </div>
+            </div>
             <p class="rating" :aria-label="'Оцінка: ' + rating + ' з 5'">{{ ratingStars }}</p>
             <div class="card-actions">
                 <button type="button" class="status-badge" :class="status" title="Змінити статус"
@@ -184,7 +238,7 @@ const BookRow = {
         </article>`
 };
 
-// Vue-застосунок списку «Мої книги»: дані читаються з IndexedDB, фільтр і статистика рахуються через computed
+// Vue-застосунок списку «Мої книги»: дані читаються з IndexedDB, фільтр, статистика й прогрес читання оновлюються реактивно
 const booksApp = Vue.createApp({
     components: { BookRow },
     data() {
@@ -192,7 +246,8 @@ const booksApp = Vue.createApp({
             books: [],
             statusFilter: 'all',
             isLoading: true,
-            storageError: ''
+            storageError: '',
+            animationsPaused: false
         };
     },
     computed: {
@@ -231,7 +286,8 @@ const booksApp = Vue.createApp({
     },
     methods: {
         async refresh() {
-            this.books = await storage.getAll();
+            const storedBooks = await storage.getAll();
+            this.books = storedBooks.map(normalizeBook);
         },
         async persist(operation) {
             try {
@@ -243,11 +299,18 @@ const booksApp = Vue.createApp({
             }
         },
         addBook(newBook) {
-            return this.persist(() => storage.add({ id: Date.now(), ...newBook }));
+            const book = applyStatus({ id: Date.now(), ...newBook, currentPage: 0 }, newBook.status);
+            return this.persist(() => storage.add(book));
         },
         toggleStatus(id) {
             const book = this.books.find(item => item.id === id);
-            const updatedBook = { ...book, status: NEXT_STATUS[book.status] };
+            const updatedBook = applyStatus(book, NEXT_STATUS[book.status]);
+            return this.persist(() => storage.update(updatedBook));
+        },
+        updateProgress(id, delta) {
+            const book = this.books.find(item => item.id === id);
+            const currentPage = Math.min(book.pages, Math.max(0, book.currentPage + delta));
+            const updatedBook = { ...book, currentPage, status: getStatusByProgress(book, currentPage) };
             return this.persist(() => storage.update(updatedBook));
         },
         removeBook(id) {
@@ -263,10 +326,14 @@ const booksApp = Vue.createApp({
                 <option value="finished">Прочитано</option>
                 <option value="planned">В планах</option>
             </select>
+            <button type="button" class="animation-toggle" :aria-pressed="animationsPaused"
+                    @click="animationsPaused = !animationsPaused">
+                {{ animationsPaused ? 'Запустити анімацію' : 'Зупинити анімацію' }}
+            </button>
         </div>
         <p class="error-message" v-if="storageError" role="alert">{{ storageError }}</p>
         <p class="loading" v-if="isLoading">Завантаження книг…</p>
-        <div class="cards" id="books-list">
+        <div class="cards" id="books-list" :class="{ 'animations-paused': animationsPaused }">
             <BookRow
                 v-for="book in visibleBooks"
                 :key="book.id"
@@ -274,10 +341,12 @@ const booksApp = Vue.createApp({
                 :title="book.title"
                 :author="book.author"
                 :pages="book.pages"
+                :current-page="book.currentPage"
                 :status="book.status"
                 :rating="book.rating"
                 @toggle-status="toggleStatus"
                 @delete-book="removeBook"
+                @update-progress="updateProgress"
             />
         </div>
         <p class="empty-message" v-if="!isLoading && visibleBooks.length === 0">Книг із таким статусом немає</p>

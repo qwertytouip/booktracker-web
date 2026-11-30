@@ -319,6 +319,7 @@ article.unread {
 
 .books-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     margin-bottom: 15px;
@@ -335,4 +336,120 @@ article.unread {
 
 .empty-message {
     font-style: italic;
+}
+
+/*
+   Практикум 12, варіант 9: обрано CSS-анімацію, а не Canvas.
+   Прогрес-бар має фіксовану структуру з двох DOM-елементів, тому достатньо transition ширини
+   та @keyframes - браузер сам виконує анімацію без циклу requestAnimationFrame у JavaScript.
+*/
+.reading-progress {
+    width: 100%;
+    margin-top: 8px;
+}
+
+.progress-label {
+    margin: 0 0 6px;
+    font-size: 0.9rem;
+}
+
+.progress-bar {
+    height: 12px;
+    border-radius: 6px;
+    background-color: #d5bdaf;
+    overflow: hidden;
+}
+
+.progress-bar__fill {
+    position: relative;
+    height: 100%;
+    border-radius: 6px;
+    background-color: #4A6B36;
+    overflow: hidden;
+    transition: width 0.6s ease-in-out;
+    animation: progress-fill-in 0.8s ease-out;
+}
+
+@keyframes progress-fill-in {
+    from {
+        width: 0;
+    }
+}
+
+.progress-bar__fill--active {
+    background-color: #A95C27;
+}
+
+.progress-bar__fill--active::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -16px;
+    right: 0;
+    background-image: linear-gradient(45deg,
+    rgba(255, 255, 255, 0.25) 25%, transparent 25%,
+    transparent 50%, rgba(255, 255, 255, 0.25) 50%,
+    rgba(255, 255, 255, 0.25) 75%, transparent 75%, transparent);
+    background-size: 16px 16px;
+    animation: progress-stripes 1s linear infinite;
+}
+
+@keyframes progress-stripes {
+    to {
+        transform: translateX(16px);
+    }
+}
+
+.progress-controls {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.progress-button {
+    padding: 2px 10px;
+    border: 1px solid #b08968;
+    border-radius: 6px;
+    background-color: #fffaf5;
+    color: #2C1A12;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.progress-button:hover:not(:disabled) {
+    background-color: #e2c2a2;
+}
+
+.progress-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.animation-toggle {
+    margin-left: auto;
+    padding: 6px 12px;
+    border: 1px solid #b08968;
+    border-radius: 6px;
+    background-color: #fffaf5;
+    color: #2C1A12;
+    font: inherit;
+    cursor: pointer;
+}
+
+.animations-paused .progress-bar__fill--active::after {
+    animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar__fill {
+        transition: none;
+        animation: none;
+    }
+
+    .progress-bar__fill--active::after {
+        animation: none;
+    }
 }
