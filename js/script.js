@@ -207,7 +207,7 @@ const BookRow = {
     },
     template: `
         <article :class="{ unread: status !== 'finished' }" :data-pages="pages">
-            <h3>{{ title }}</h3>
+            <h3><a class="book-link" :href="'#/books/' + id" data-link>{{ title }}</a></h3>
             <p>автор: {{ author }}</p>
             <div class="reading-progress">
                 <p class="progress-label">сторінка {{ currentPage }} із {{ pages }} ({{ progressPercent }}%)</p>
@@ -238,13 +238,14 @@ const BookRow = {
         </article>`
 };
 
-// Vue-застосунок списку «Мої книги»: дані читаються з IndexedDB, фільтр, статистика й прогрес читання оновлюються реактивно
+// Vue-застосунок «Мої книги»: дані читаються з IndexedDB, а сторінку, яку треба показати, задає роутер через showView()
 const booksApp = Vue.createApp({
     components: { BookRow },
     data() {
         return {
             books: [],
-            statusFilter: 'all',
+            view: { name: '', params: {} },
+            statusLabels: STATUS_LABELS,
             isLoading: true,
             storageError: '',
             animationsPaused: false
@@ -252,10 +253,22 @@ const booksApp = Vue.createApp({
     },
     computed: {
         visibleBooks() {
-            if (this.statusFilter === 'all') {
+            if (this.view.name !== 'status') {
                 return this.books;
             }
-            return this.books.filter(book => book.status === this.statusFilter);
+            return this.books.filter(book => book.status === this.view.params.status);
+        },
+        currentBook() {
+            if (this.view.name !== 'book') {
+                return null;
+            }
+            return this.books.find(book => book.id === this.view.params.id) || null;
+        },
+        isNotFound() {
+            return this.view.name === 'not-found' || (this.view.name === 'book' && !this.isLoading && !this.currentBook);
+        },
+        pageTitle() {
+            return this.view.name === 'status' ? `Мої книги: ${STATUS_LABELS[this.view.params.status]}` : 'Мої книги';
         },
         readCount() {
             return this.books.filter(book => book.status === 'finished').length;
@@ -313,50 +326,184 @@ const booksApp = Vue.createApp({
             const updatedBook = { ...book, currentPage, status: getStatusByProgress(book, currentPage) };
             return this.persist(() => storage.update(updatedBook));
         },
-        removeBook(id) {
-            return this.persist(() => storage.remove(id));
+        async removeBook(id) {
+            await this.persist(() => storage.remove(id));
+            if (this.view.name === 'book') {
+                navigate('/');
+            }
+        },
+        showView(name, params = {}) {
+            this.view = { name, params };
         }
     },
     template: `
-        <div class="books-toolbar">
-            <label for="status-filter">Показати:</label>
-            <select id="status-filter" v-model="statusFilter">
-                <option value="all">Усі книги</option>
-                <option value="reading">Читаю</option>
-                <option value="finished">Прочитано</option>
-                <option value="planned">В планах</option>
-            </select>
-            <button type="button" class="animation-toggle" :aria-pressed="animationsPaused"
-                    @click="animationsPaused = !animationsPaused">
-                {{ animationsPaused ? 'Запустити анімацію' : 'Зупинити анімацію' }}
-            </button>
-        </div>
         <p class="error-message" v-if="storageError" role="alert">{{ storageError }}</p>
         <p class="loading" v-if="isLoading">Завантаження книг…</p>
-        <div class="cards" id="books-list" :class="{ 'animations-paused': animationsPaused }">
-            <BookRow
-                v-for="book in visibleBooks"
-                :key="book.id"
-                :id="book.id"
-                :title="book.title"
-                :author="book.author"
-                :pages="book.pages"
-                :current-page="book.currentPage"
-                :status="book.status"
-                :rating="book.rating"
-                @toggle-status="toggleStatus"
-                @delete-book="removeBook"
-                @update-progress="updateProgress"
-            />
-        </div>
-        <p class="empty-message" v-if="!isLoading && visibleBooks.length === 0">Книг із таким статусом немає</p>
+
+        <section v-if="isNotFound" class="not-found">
+            <h2>Сторінку не знайдено</h2>
+            <p>За адресою «{{ view.params.path || '/books/' + view.params.id }}» у застосунку нічого немає.</p>
+            <a href="#/" data-link>Повернутися на головну</a>
+        </section>
+
+        <template v-else-if="view.name === 'book'">
+            <h2>Картка книги</h2>
+            <p><a class="back-link" href="#/" data-link>← До списку книг</a></p>
+            <div class="book-detail" v-if="currentBook">
+                <BookRow
+                    :id="currentBook.id"
+                    :title="currentBook.title"
+                    :author="currentBook.author"
+                    :pages="currentBook.pages"
+                    :current-page="currentBook.currentPage"
+                    :status="currentBook.status"
+                    :rating="currentBook.rating"
+                    @toggle-status="toggleStatus"
+                    @delete-book="removeBook"
+                    @update-progress="updateProgress"
+                />
+            </div>
+        </template>
+
+        <template v-else-if="view.name === 'home' || view.name === 'status'">
+            <h2>{{ pageTitle }}</h2>
+            <div class="books-toolbar">
+                <nav class="status-tabs" aria-label="Фільтр за статусом">
+                    <a href="#/" data-link :class="{ active: view.name === 'home' }"
+                       :aria-current="view.name === 'home' ? 'page' : null">Усі книги</a>
+                    <a v-for="(label, status) in statusLabels" :key="status" :href="'#/status/' + status" data-link
+                       :class="{ active: view.params.status === status }"
+                       :aria-current="view.params.status === status ? 'page' : null">{{ label }}</a>
+                </nav>
+                <button type="button" class="animation-toggle" :aria-pressed="animationsPaused"
+                        @click="animationsPaused = !animationsPaused">
+                    {{ animationsPaused ? 'Запустити анімацію' : 'Зупинити анімацію' }}
+                </button>
+            </div>
+            <div class="cards" id="books-list" :class="{ 'animations-paused': animationsPaused }">
+                <BookRow
+                    v-for="book in visibleBooks"
+                    :key="book.id"
+                    :id="book.id"
+                    :title="book.title"
+                    :author="book.author"
+                    :pages="book.pages"
+                    :current-page="book.currentPage"
+                    :status="book.status"
+                    :rating="book.rating"
+                    @toggle-status="toggleStatus"
+                    @delete-book="removeBook"
+                    @update-progress="updateProgress"
+                />
+            </div>
+            <p class="empty-message" v-if="!isLoading && visibleBooks.length === 0">Книг із таким статусом немає</p>
+        </template>
         <Teleport to="#reading-stats">
             <p>Всього книг: {{ books.length }}</p>
             <p>Прочитано: {{ readCount }}</p>
             <p>Читаю: {{ readingCount }}</p>
             <p>В планах: {{ plannedCount }}</p>
         </Teleport>`
-}).mount('#books-app');
+}).mount('#app');
+
+// Таблиця маршрутів SPA (hash-роутинг): шлях після # у адресі → view-функція, що показує «сторінку» в контейнері #app
+const routes = [
+    { path: '/', view: renderHome },
+    { path: '/books/:id', view: renderBookDetail },
+    { path: '/status/:status', view: renderStatusPage }
+];
+
+// Зіставляє шлях з патернами маршрутів по сегментах і витягує параметри на кшталт :id; null - маршрут не знайдено
+function matchRoute(path) {
+    const pathParts = path.split('/').filter(Boolean);
+
+    for (const route of routes) {
+        const routeParts = route.path.split('/').filter(Boolean);
+        if (routeParts.length !== pathParts.length) {
+            continue;
+        }
+
+        const params = {};
+        const isMatch = routeParts.every((part, i) => {
+            if (part.startsWith(':')) {
+                params[part.slice(1)] = decodeURIComponent(pathParts[i]);
+                return true;
+            }
+            return part === pathParts[i];
+        });
+
+        if (isMatch) {
+            return { view: route.view, params };
+        }
+    }
+    return null;
+}
+
+// «/» - повний список книг
+function renderHome() {
+    booksApp.showView('home');
+}
+
+// «/books/:id» - картка однієї книги; параметр :id - ключ запису в IndexedDB
+function renderBookDetail(params) {
+    booksApp.showView('book', { id: Number(params.id) });
+}
+
+// «/status/:status» - книги з одним статусом; невідомий статус веде на сторінку «Не знайдено»
+function renderStatusPage(params, path) {
+    if (!STATUS_LABELS[params.status]) {
+        renderNotFound(params, path);
+        return;
+    }
+    booksApp.showView('status', { status: params.status });
+}
+
+// Сторінка «Не знайдено» для шляху, якому не відповідає жоден маршрут
+function renderNotFound(params, path) {
+    booksApp.showView('not-found', { path });
+}
+
+let hasRendered = false;
+
+// Визначає поточний шлях з location.hash, знаходить маршрут і викликає його view-функцію
+function render() {
+    const isRoute = location.hash === '' || location.hash.startsWith('#/');
+    if (!isRoute && hasRendered) {
+        return;
+    }
+
+    const path = isRoute ? location.hash.slice(1) || '/' : '/';
+    const match = matchRoute(path);
+
+    if (match) {
+        match.view(match.params, path);
+    } else {
+        renderNotFound({}, path);
+    }
+
+    if (hasRendered) {
+        document.querySelector('#myBooks').scrollIntoView();
+    }
+    hasRendered = true;
+}
+
+// Клієнтська навігація: зміна хеша додає запис в історію браузера і викликає подію hashchange
+function navigate(path) {
+    location.hash = path;
+}
+
+window.addEventListener('hashchange', render);
+window.addEventListener('DOMContentLoaded', render);
+
+// Перехоплення кліків по внутрішніх посиланнях з атрибутом data-link замість звичайного переходу
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-link]');
+    if (!link) {
+        return;
+    }
+    event.preventDefault();
+    navigate(link.getAttribute('href').slice(1));
+});
 
 // Список «Мої книги» тепер рендерить Vue-компонент BookRow, функція лишилась лише для результатів пошуку Open Library
 function renderBooks(booksArray, container) {
