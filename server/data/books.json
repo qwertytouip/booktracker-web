@@ -1,0 +1,12 @@
+[
+    { "id": 1, "title": "C# in Depth", "author": "Джон Скіт", "status": "finished", "year": 2019, "pages": 528 },
+    { "id": 2, "title": "Python Crash Course", "author": "Ерік Матез", "status": "reading", "year": 2015, "pages": 544 },
+    { "id": 3, "title": "Dune", "author": "Френк Герберт", "status": "reading", "year": 1965, "pages": 896 },
+    { "id": 4, "title": "Dune Messiah", "author": "Френк Герберт", "status": "planned", "year": 1969, "pages": 279 },
+    { "id": 5, "title": "The Martian", "author": "Енді Вір", "status": "finished", "year": 2011, "pages": 369 },
+    { "id": 6, "title": "1984", "author": "Джордж Орвелл", "status": "reading", "year": 1949, "pages": 328 },
+    { "id": 7, "title": "A Game of Thrones", "author": "Джордж Р. Р. Мартін", "status": "finished", "year": 1996, "pages": 835 },
+    { "id": 8, "title": "American Gods", "author": "Ніл Ґейман", "status": "planned", "year": 2001, "pages": 632 },
+    { "id": 9, "title": "Atomic Habits", "author": "Джеймс Клір", "status": "finished", "year": 2018, "pages": 320 },
+    { "id": 10, "title": "Educated", "author": "Тара Вестовер", "status": "finished", "year": 2018, "pages": 352 }
+]

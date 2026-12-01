@@ -1,6 +1,6 @@
 // Обрано Vue 3: глобальна CDN-збірка працює без Babel і збірки, шаблони пишуться звичайним HTML, а стан змінюється простим присвоюванням
 console.log('script.js підключено');
-const API_URL = 'https://openlibrary.org/search.json';
+const API_URL = '/api/books';
 
 const STORAGE_KEY = 'books';
 const MIGRATION_FLAG = 'booksMigrated';
@@ -505,7 +505,7 @@ document.addEventListener('click', (event) => {
     navigate(link.getAttribute('href').slice(1));
 });
 
-// Список «Мої книги» тепер рендерить Vue-компонент BookRow, функція лишилась лише для результатів пошуку Open Library
+// Список «Мої книги» тепер рендерить Vue-компонент BookRow, функція лишилась для каталогу книг з локального сервера
 function renderBooks(booksArray, container) {
     container.innerHTML = '';
 
@@ -531,6 +531,12 @@ function renderBooks(booksArray, container) {
             pagesElement.textContent = `сторінок: ${book.pages}`;
             articleElement.dataset.pages = book.pages;
             articleElement.append(pagesElement);
+        }
+
+        if (book.status) {
+            const statusElement = document.createElement('p');
+            statusElement.textContent = `статус: ${STATUS_LABELS[book.status]}`;
+            articleElement.append(statusElement);
         }
 
         container.append(articleElement);
@@ -621,9 +627,9 @@ const searchInput = document.querySelector('#search-query');
 const searchButton = document.querySelector('#search-button');
 const reloadButton = document.querySelector('#reload-button');
 
-// Запит до Open Library Search API (https://openlibrary.org/dev/docs/api/search) і виведення знайдених книг
+// Запит до власного сервера (GET /api/books?q=...) і виведення знайдених книг; обробка помилок та сама, що в практикумі 9
 async function loadData(query) {
-    const url = `${API_URL}?q=${encodeURIComponent(query)}&fields=title,author_name,first_publish_year,number_of_pages_median&limit=10`;
+    const url = `${API_URL}?q=${encodeURIComponent(query)}`;
     loadingElement.hidden = false;
     searchError.textContent = '';
     searchButton.disabled = true;
@@ -639,25 +645,18 @@ async function loadData(query) {
         const data = await response.json();
         console.log(data);
 
-        if (data.docs.length === 0) {
+        if (data.length === 0) {
             searchResults.innerHTML = '';
             searchError.textContent = 'За запитом нічого не знайдено';
             return;
         }
 
-        const foundBooks = data.docs.map(doc => ({
-            title: doc.title,
-            author: doc.author_name ? doc.author_name.join(', ') : 'невідомий',
-            year: doc.first_publish_year,
-            pages: doc.number_of_pages_median
-        }));
-
-        renderBooks(foundBooks, searchResults);
+        renderBooks(data, searchResults);
 
     } catch (error) {
         searchResults.innerHTML = '';
-        searchError.textContent = 'Не вдалося завантажити книги з Open Library. Перевірте з’єднання та спробуйте ще раз.';
-        console.error('Помилка запиту до Open Library:', error);
+        searchError.textContent = 'Не вдалося завантажити книги з сервера. Перевірте, чи запущено сервер, і спробуйте ще раз.';
+        console.error('Помилка запиту до сервера:', error);
     } finally {
         loadingElement.hidden = true;
         searchButton.disabled = false;

@@ -1,0 +1,12 @@
+{
+  "name": "booktracker-server",
+  "version": "1.0.0",
+  "description": "Локальний сервер трекера прочитаних книг: статичні файли та API /api/books",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
