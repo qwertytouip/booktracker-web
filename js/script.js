@@ -507,7 +507,7 @@ document.addEventListener('click', (event) => {
 
 // Список «Мої книги» тепер рендерить Vue-компонент BookRow, функція лишилась для каталогу книг з локального сервера
 function renderBooks(booksArray, container) {
-    container.innerHTML = '';
+    container.replaceChildren();
 
     booksArray.forEach(book => {
         const articleElement = document.createElement('article');
@@ -622,16 +622,25 @@ authorInput.addEventListener('input', () => {
 const searchResults = document.querySelector('#search-results');
 const loadingElement = document.querySelector('#loading');
 const searchError = document.querySelector('#search-error');
+const searchSummary = document.querySelector('#search-summary');
 const searchForm = document.querySelector('#search-form');
 const searchInput = document.querySelector('#search-query');
 const searchButton = document.querySelector('#search-button');
 const reloadButton = document.querySelector('#reload-button');
+
+// Виводить підсумок пошуку з виділеним запитом; запит користувача вставляється лише як текст через textContent (захист від XSS)
+function showSearchSummary(query, count) {
+    const queryElement = document.createElement('strong');
+    queryElement.textContent = `«${query}»`;
+    searchSummary.replaceChildren(`Знайдено книг: ${count} за запитом `, queryElement);
+}
 
 // Запит до власного сервера (GET /api/books?q=...) і виведення знайдених книг; обробка помилок та сама, що в практикумі 9
 async function loadData(query) {
     const url = `${API_URL}?q=${encodeURIComponent(query)}`;
     loadingElement.hidden = false;
     searchError.textContent = '';
+    searchSummary.textContent = '';
     searchButton.disabled = true;
     reloadButton.disabled = true;
 
@@ -645,8 +654,10 @@ async function loadData(query) {
         const data = await response.json();
         console.log(data);
 
+        showSearchSummary(query, data.length);
+
         if (data.length === 0) {
-            searchResults.innerHTML = '';
+            searchResults.replaceChildren();
             searchError.textContent = 'За запитом нічого не знайдено';
             return;
         }
@@ -654,7 +665,7 @@ async function loadData(query) {
         renderBooks(data, searchResults);
 
     } catch (error) {
-        searchResults.innerHTML = '';
+        searchResults.replaceChildren();
         searchError.textContent = 'Не вдалося завантажити книги з сервера. Перевірте, чи запущено сервер, і спробуйте ще раз.';
         console.error('Помилка запиту до сервера:', error);
     } finally {

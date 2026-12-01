@@ -162,9 +162,9 @@ p {
 .badge {
     display: inline-block;
     padding: 4px 10px;
-    border-radius: 12px;
+    border-radius: 12px; 
     font-size: 0.85rem;
-    font-family: Arial, sans-serif;
+    font-family: Arial, sans-serif; 
     color: #ffffff;
 }
 .badge-read {
@@ -388,9 +388,9 @@ article.unread {
     left: -16px;
     right: 0;
     background-image: linear-gradient(45deg,
-    rgba(255, 255, 255, 0.25) 25%, transparent 25%,
-    transparent 50%, rgba(255, 255, 255, 0.25) 50%,
-    rgba(255, 255, 255, 0.25) 75%, transparent 75%, transparent);
+        rgba(255, 255, 255, 0.25) 25%, transparent 25%,
+        transparent 50%, rgba(255, 255, 255, 0.25) 50%,
+        rgba(255, 255, 255, 0.25) 75%, transparent 75%, transparent);
     background-size: 16px 16px;
     animation: progress-stripes 1s linear infinite;
 }
@@ -502,4 +502,8 @@ article.unread {
     border: 1px dashed #b08968;
     border-radius: 8px;
     background-color: #ede0d4;
+}
+
+.search-summary {
+    margin: 0 0 10px;
 }
