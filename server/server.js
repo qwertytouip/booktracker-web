@@ -1,18 +1,21 @@
 // Найпростіший сервер трекера книг на вбудованому модулі http (без залежностей):
-// роздає статичні файли застосунку і JSON-ендпоінти GET /api/books та GET /api/books/:id
+// роздає лише файли клієнтської частини (білий список) і JSON-ендпоінти GET /api/books та GET /api/books/:id
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const PORT = 3000;
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.resolve(__dirname, '..');
 const books = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'books.json'), 'utf8'));
+
+// Білий список клієнтської частини: окремі файли в корені проєкту та теки, весь вміст яких можна віддавати
+const PUBLIC_FILES = ['index.html'];
+const PUBLIC_DIRS = ['css', 'js'];
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
@@ -20,10 +23,34 @@ const MIME_TYPES = {
     '.ico': 'image/x-icon'
 };
 
+// Заголовки безпеки для кожної відповіді:
+// nosniff забороняє браузеру вгадувати тип вмісту, CSP дозволяє скрипти лише з власного origin і unpkg.
+// 'unsafe-eval' потрібен, бо Vue компілює шаблони в браузері через new Function
+const SECURITY_HEADERS = {
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': [
+        "default-src 'self'",
+        "script-src 'self' https://unpkg.com 'unsafe-eval'",
+        "style-src 'self'",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'"
+    ].join('; ')
+};
+
 // Надсилає дані у форматі JSON з указаним статус-кодом і правильним Content-Type
 function sendJson(res, statusCode, data) {
     res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(data));
+}
+
+// Надсилає коротке текстове повідомлення (для помилок роздачі файлів)
+function sendText(res, statusCode, text) {
+    res.writeHead(statusCode, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(text);
 }
 
 // Обробляє запити до API: GET /api/books (з необов'язковим пошуком ?q=) і GET /api/books/:id
@@ -57,26 +84,41 @@ function handleApi(req, res, url) {
     sendJson(res, 404, { error: 'Ендпоінт не знайдено' });
 }
 
-// Роздає файли клієнтської частини (index.html, css, js) з кореня проєкту
-function serveStatic(req, res, url) {
-    let relativePath;
+// Перетворює шлях запиту на шлях до файлу клієнта; null - файл не входить до білого списку.
+// Межа перевіряється через path.relative по сегментах, а не через startsWith;
+// сегменти з крапкою на початку (.., .git, .idea) відхиляються
+function resolvePublicFile(pathname) {
+    let decoded;
     try {
-        relativePath = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname);
+        decoded = decodeURIComponent(pathname);
     } catch {
-        relativePath = '';
+        return null;
     }
 
-    const filePath = path.join(ROOT, relativePath);
-    if (!filePath.startsWith(ROOT + path.sep)) {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Доступ заборонено');
+    const requested = path.join(ROOT, decoded === '/' ? 'index.html' : decoded);
+    const relativePath = path.relative(ROOT, requested);
+    const segments = relativePath.split(path.sep);
+
+    if (path.isAbsolute(relativePath) || segments.some(part => part === '' || part.startsWith('.'))) {
+        return null;
+    }
+
+    const isPublicFile = segments.length === 1 && PUBLIC_FILES.includes(segments[0]);
+    const isInPublicDir = segments.length > 1 && PUBLIC_DIRS.includes(segments[0]);
+    return isPublicFile || isInPublicDir ? requested : null;
+}
+
+// Роздає лише файли клієнтської частини з білого списку; на все інше відповідає 404
+function serveStatic(req, res, url) {
+    const filePath = resolvePublicFile(url.pathname);
+    if (!filePath) {
+        sendText(res, 404, 'Файл не знайдено');
         return;
     }
 
     fs.readFile(filePath, (error, content) => {
         if (error) {
-            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-            res.end('Файл не знайдено');
+            sendText(res, 404, 'Файл не знайдено');
             return;
         }
         const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
@@ -86,7 +128,12 @@ function serveStatic(req, res, url) {
 }
 
 const server = http.createServer((req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+        res.setHeader(name, value);
+    }
+
+    // Фіксована база замість заголовка Host: некоректний Host від клієнта не зламає розбір адреси
+    const url = new URL(req.url, 'http://localhost');
     console.log(`${req.method} ${url.pathname}${url.search}`);
 
     if (url.pathname.startsWith('/api/')) {

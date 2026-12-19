@@ -1,6 +1,7 @@
 // Обрано Vue 3: глобальна CDN-збірка працює без Babel і збірки, шаблони пишуться звичайним HTML, а стан змінюється простим присвоюванням
 console.log('script.js підключено');
 const API_URL = '/api/books';
+const REQUEST_TIMEOUT_MS = 5000;
 
 const STORAGE_KEY = 'books';
 const MIGRATION_FLAG = 'booksMigrated';
@@ -634,8 +635,48 @@ function showSearchSummary(query, count) {
     queryElement.textContent = `«${query}»`;
     searchSummary.replaceChildren(`Знайдено книг: ${count} за запитом `, queryElement);
 }
+// Помилка HTTP-відповіді з кодом статусу: відрізняє відповідь сервера з помилкою від збою мережі й таймауту
+class HttpError extends Error {
+    constructor(status) {
+        super(`Сервер відповів кодом ${status}`);
+        this.name = 'HttpError';
+        this.status = status;
+    }
+}
+
+// GET-запит з таймаутом: через REQUEST_TIMEOUT_MS AbortController скасовує fetch (і читання тіла відповіді)
+async function fetchJson(url) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) {
+            throw new HttpError(response.status);
+        }
+        return await response.json();
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
+// Повертає повідомлення для користувача за типом помилки: таймаут, помилка сервера, відсутність мережі
+function getErrorMessage(error) {
+    if (error.name === 'AbortError') {
+        return `Сервер не відповів за ${REQUEST_TIMEOUT_MS / 1000} с. Спробуйте ще раз пізніше.`;
+    }
+    if (error instanceof HttpError) {
+        return `Помилка на сервері (код ${error.status}). Спробуйте ще раз пізніше.`;
+    }
+    if (error instanceof TypeError) {
+        return 'Немає з’єднання з сервером. Перевірте підключення до мережі та чи запущено сервер.';
+    }
+    return 'Сервер повернув некоректні дані. Спробуйте ще раз пізніше.';
+}
 
 // Запит до власного сервера (GET /api/books?q=...) і виведення знайдених книг; обробка помилок та сама, що в практикумі 9
+// Запит до власного сервера (GET /api/books?q=...) з таймаутом і виведення знайдених книг;
+// повідомлення про помилку залежить від її типу
 async function loadData(query) {
     const url = `${API_URL}?q=${encodeURIComponent(query)}`;
     loadingElement.hidden = false;
@@ -645,13 +686,7 @@ async function loadData(query) {
     reloadButton.disabled = true;
 
     try {
-        const response = await fetch(url);
-
-        if (!response.ok) {
-            throw new Error(`Сервер відповів кодом ${response.status}`);
-        }
-
-        const data = await response.json();
+        const data = await fetchJson(url);
         console.log(data);
 
         showSearchSummary(query, data.length);
@@ -663,18 +698,17 @@ async function loadData(query) {
         }
 
         renderBooks(data, searchResults);
-
     } catch (error) {
         searchResults.replaceChildren();
-        searchError.textContent = 'Не вдалося завантажити книги з сервера. Перевірте, чи запущено сервер, і спробуйте ще раз.';
+        searchError.textContent = getErrorMessage(error);
         console.error('Помилка запиту до сервера:', error);
     } finally {
         loadingElement.hidden = true;
         searchButton.disabled = false;
         reloadButton.disabled = false;
     }
-
 }
+
 
 let lastQuery = searchInput.value.trim();
 
